@@ -683,12 +683,12 @@ function buildDefaultContent(){
 
 function buildInitialVocabBlocks(){
   // 34 blocks: Block 1-33 = 30 words each, Block 34 = 10 words (total 1000)
-  // Initial schedule:
+  // Initial schedule (2026-12-11 plan ii):
   // Block 1: r1=2026-12-06, r2=2026-12-07 (13 words), r3=2026-12-09 (due), r4=2026-12-13
   // Block 2: r1=2026-12-07, r2=2026-12-08 (unrecorded), r3=2026-12-10, r4=2026-12-14
-  // Block 3..7: start 2026-12-09..12-13 daily
-  // Pause: 2026-12-14..2026-12-20
-  // Resume: 2026-12-21..2027-01-16 (finish all 34 blocks' r4 by 2027-01-23 -> last start <= 2027-01-16, 27 days for 27 blocks = 1 block/day!)
+  // Block 3..4: start 2026-12-09..12-10
+  // Pause (review catch-up window): 2026-12-14..2026-12-20
+  // Block 5..34: start 2026-12-21..2027-01-19 (1 block/day -> Block 34 r4 = 2027-01-26)
   const blocks = [];
   for(let i=1;i<=34;i++){
     const startNo = (i-1)*30 + 1;
@@ -697,22 +697,23 @@ function buildInitialVocabBlocks(){
     let startDate = null;
     if(i===1) startDate = "2026-12-06";
     else if(i===2) startDate = "2026-12-07";
-    else if(i>=3 && i<=7) startDate = addDays("2026-12-09", i-3);
-    else startDate = addDays("2026-12-21", i-8); // i=8 -> 12-21, i=34 -> 2027-01-16 (+7d = 2027-01-23!)
+    else if(i===3) startDate = "2026-12-09";
+    else if(i===4) startDate = "2026-12-10";
+    else startDate = addDays("2026-12-21", i-5); // i=5 -> 12-21, i=6 -> 12-22, i=34 -> 2027-01-19 (+7d = 2027-01-26)
     const b = {
       id: i, startNo, endNo, size, startDate,
       rounds: [
-        {round:1, dueDate:startDate, done:false, count:null},
-        {round:2, dueDate:addDays(startDate,1), done:false, count:null},
-        {round:3, dueDate:addDays(startDate,3), done:false, count:null},
-        {round:4, dueDate:addDays(startDate,7), done:false, count:null}
+        {round:1, dueDate:startDate, done:false, doneDate:null, count:null},
+        {round:2, dueDate:addDays(startDate,1), done:false, doneDate:null, count:null},
+        {round:3, dueDate:addDays(startDate,3), done:false, doneDate:null, count:null},
+        {round:4, dueDate:addDays(startDate,7), done:false, doneDate:null, count:null}
       ]
     };
     if(i===1){
-      b.rounds[0].done = true;
-      b.rounds[1].done = true; b.rounds[1].count = 13;
+      b.rounds[0].done = true; b.rounds[0].doneDate = "2026-12-06";
+      b.rounds[1].done = true; b.rounds[1].doneDate = "2026-12-07"; b.rounds[1].count = 13;
     }else if(i===2){
-      b.rounds[0].done = true;
+      b.rounds[0].done = true; b.rounds[0].doneDate = "2026-12-07";
       // r2 due 2026-12-08 intentionally unrecorded
     }
     blocks.push(b);
@@ -729,7 +730,7 @@ function buildDefaultProgress(){
     unitState[id] = {
       stage: 0, // 0=未着手, 1=インプット完了(1日後待ち), 2=1日後○(3日後待ち), 3=3日後○(7日後待ち), 4=安定
       diagnosed: id==="u01",
-      depth: id==="u01" ? "full" : "standard", // essentials | standard | full
+      depth: id==="u01" ? "full" : (id==="u07" ? "essentials" : "standard"), // essentials | standard | full
       twoStageDoneEssentials: false, // for 2-stage units: true when essentials completed & full remaining
       twoStageFullDone: false, // true when full-version input completed
       needsWeakReview: false,
@@ -770,9 +771,10 @@ function buildDefaultProgress(){
     vocab: {
       blocks: buildInitialVocabBlocks(),
       missedWords: [], // {wordNo, blockId, streak:0, mastered:false, addedDate}
+      planV2Applied: true,
       pace: {
-        startBlock: 3,
-        startDate: "2026-12-09",
+        startBlock: 5,
+        startDate: "2026-12-21",
         perDay: 1,
         pauseStart: "2026-12-14",
         pauseEnd: "2026-12-20",
@@ -821,6 +823,48 @@ if(!PROGRESS.toeic.predSnapshots) PROGRESS.toeic.predSnapshots = [];
 if(!PROGRESS.studyLog) PROGRESS.studyLog = {};
 if(!PROGRESS.weeklyReport) PROGRESS.weeklyReport = {startDate: null, endDate: null, memo: ""};
 Object.values(PROGRESS.units||{}).forEach(st=>{ if(st.twoStageFullDone===undefined) st.twoStageFullDone=false; });
+if(PROGRESS.units && PROGRESS.units.u07 && !PROGRESS.units.u07.diagnosed && PROGRESS.units.u07.stage===0){
+  PROGRESS.units.u07.depth = "essentials";
+}
+function migrateVocabPlanV2(){
+  if(!PROGRESS.vocab || !Array.isArray(PROGRESS.vocab.blocks)) return;
+  if(PROGRESS.vocab.planV2Applied) return;
+  const pace = PROGRESS.vocab.pace || {};
+  const perDay = Math.max(1, Number(pace.perDay)||1);
+  const pauseStart = "2026-12-14";
+  const pauseEnd = "2026-12-20";
+  let curDate = "2026-12-21";
+  let countOnDay = 0;
+  for(let i=5; i<=34; i++){
+    const b = PROGRESS.vocab.blocks[i-1];
+    if(!b || (b.rounds && b.rounds[0] && b.rounds[0].done)) continue;
+    while(curDate >= pauseStart && curDate <= pauseEnd){
+      curDate = addDays(pauseEnd, 1);
+      countOnDay = 0;
+    }
+    b.startDate = curDate;
+    b.rounds[0].dueDate = curDate;
+    b.rounds[1].dueDate = addDays(curDate, 1);
+    b.rounds[2].dueDate = addDays(curDate, 3);
+    b.rounds[3].dueDate = addDays(curDate, 7);
+    countOnDay++;
+    if(countOnDay >= perDay){
+      curDate = addDays(curDate, 1);
+      countOnDay = 0;
+    }
+  }
+  PROGRESS.vocab.pace = {
+    startBlock: 5,
+    startDate: "2026-12-21",
+    perDay,
+    pauseStart,
+    pauseEnd,
+    resumeDate: "2026-12-21"
+  };
+  PROGRESS.vocab.planV2Applied = true;
+  safeSet(STORAGE_PROGRESS_KEY, PROGRESS);
+}
+migrateVocabPlanV2();
 
 function saveContent(skipSync){
   safeSet(STORAGE_CONTENT_KEY, CONTENT);
@@ -857,6 +901,25 @@ document.getElementById("modal-backdrop").addEventListener("click", (e)=>{
 });
 
 /* ==================== 5. CORE DOMAIN LOGIC ==================== */
+const DEC26_DEADLINE = "2026-12-26";
+const DEC26_PRIORITY_UNIT_IDS = ["u01", "u07", "u11", "u09", "u10", "u12"];
+const DEFERRED_TO_PHASE3_UNIT_IDS = new Set(["u02", "u03", "u04", "u05", "u06", "u08"]);
+const PLAN_RULE_VERSION = 2;
+
+function getDec26UnitProgress(today){
+  const items = DEC26_PRIORITY_UNIT_IDS.map((id, idx)=>{
+    const u = CONTENT.units.find(x=>uidOf(x)===id);
+    const st = PROGRESS.units[id] || {stage:0};
+    return {id, order: idx+1, unit: u, st, done: st.stage > 0, stable: st.stage === 4};
+  }).filter(x=>x.unit);
+  const total = items.length;
+  const done = items.filter(x=>x.done).length;
+  const rem = Math.max(0, total - done);
+  const daysRem = Math.max(0, diffDays(today, DEC26_DEADLINE));
+  const pacePerDay = rem > 0 ? (rem / Math.max(1, daysRem)) : 0;
+  return {items, total, done, rem, daysRem, pacePerDay};
+}
+
 function isFinalExamMode(dateStr){
   return dateStr >= "2026-12-27" && dateStr <= "2027-01-24";
 }
@@ -889,11 +952,14 @@ function logActivity(field, delta, minsDelta){
 }
 
 function phaseOrderOf(u, st){
-  // 0:Phase1前半 1:Phase1後半 2:Phase2 3:Phase3 4:Phase4
+  // 0:12/26優先6単元(Phase1前半) 1:Phase1後半(12/27〜期末対象) 2:Phase2 3:Phase3(2/15〜; 共通コア残含む) 4:Phase4
+  const id = uidOf(u);
   if(isTwoStageUnit(u) && st && st.twoStageDoneEssentials && !st.twoStageFullDone){
     return u.completionPhase === "Phase 4" ? 4 : 3;
   }
-  if(u.phase === "Phase 1") return u.newPriority <= 7 ? 0 : 1;
+  if(DEC26_PRIORITY_UNIT_IDS.includes(id)) return 0;
+  if(DEFERRED_TO_PHASE3_UNIT_IDS.has(id)) return 3;
+  if(u.phase === "Phase 1") return 1;
   if(u.phase === "Phase 2") return 2;
   if(u.phase === "Phase 3") return 3;
   return 4;
@@ -919,9 +985,10 @@ function specialistBudgetFor(today){
 }
 function ensureDailyPlan(){
   const today = getToday();
-  if(PROGRESS.dailyPlan && PROGRESS.dailyPlan.date === today) return;
+  if(PROGRESS.dailyPlan && PROGRESS.dailyPlan.date === today && PROGRESS.dailyPlan.ruleVersion === PLAN_RULE_VERSION) return;
+  const prevToeicDoneToday = (PROGRESS.dailyPlan && PROGRESS.dailyPlan.date === today) ? (PROGRESS.dailyPlan.toeicDoneToday || 0) : 0;
 
-  // Idempotent daily generation on JST date change
+  // Idempotent daily generation on JST date change (or plan rule update)
   const dueChecks = [];
   CONTENT.units.forEach(u=>{
     const id = uidOf(u);
@@ -934,18 +1001,26 @@ function ensureDailyPlan(){
   const curOrder = currentPhaseOrder(today);
   // Candidates: unstarted units, plus two-stage units whose full version is due in this phase window
   let candidates = CONTENT.units.filter(u=>{
-    const st = PROGRESS.units[uidOf(u)];
+    const id = uidOf(u);
+    const st = PROGRESS.units[id];
     if(!st) return false;
+    // 2026-12-11..12-26: restrict proposals strictly to the 6 priority units (defer u02..u06, u08 to Phase 3)
+    if(today <= DEC26_DEADLINE){
+      return DEC26_PRIORITY_UNIT_IDS.includes(id) && st.stage === 0;
+    }
     if(st.stage === 0) return true;
     if(isTwoStageUnit(u) && st.twoStageDoneEssentials && !st.twoStageFullDone && st.stage === 4 && phaseOrderOf(u, st) <= curOrder) return true;
     return false;
   });
   // Order: earlier phase windows first (catch-up), then current window, then future; priority within window.
-  // (Priority already encodes the plan, so finals-mode re-sorting must not break prerequisite order.)
   candidates.sort((a,b)=>{
-    const oa = phaseOrderOf(a, PROGRESS.units[uidOf(a)]);
-    const ob = phaseOrderOf(b, PROGRESS.units[uidOf(b)]);
+    const idA = uidOf(a), idB = uidOf(b);
+    const oa = phaseOrderOf(a, PROGRESS.units[idA]);
+    const ob = phaseOrderOf(b, PROGRESS.units[idB]);
     if(oa !== ob) return oa - ob;
+    if(oa === 0 && ob === 0){
+      return DEC26_PRIORITY_UNIT_IDS.indexOf(idA) - DEC26_PRIORITY_UNIT_IDS.indexOf(idB);
+    }
     return a.newPriority - b.newPriority;
   });
 
@@ -953,9 +1028,7 @@ function ensureDailyPlan(){
   const checkMin = dueChecks.length * 8;
   let rem = Math.max(0, budget - checkMin);
   let selectedInputs = [];
-  if(today === "2026-12-09" && Object.values(PROGRESS.units).every(st=>st.stage===0)){
-    selectedInputs = ["u01","u02","u03"];
-  } else if(budget > 0){
+  if(budget > 0){
     for(const u of candidates){
       const id = uidOf(u);
       const sess = Math.min(getUnitCurrentPhaseMinutes(u, PROGRESS.units[id]), 25);
@@ -972,8 +1045,9 @@ function ensureDailyPlan(){
 
   PROGRESS.dailyPlan = {
     date: today,
+    ruleVersion: PLAN_RULE_VERSION,
     toeicTarget: 10,
-    toeicDoneToday: 0,
+    toeicDoneToday: prevToeicDoneToday,
     unitInputIds: selectedInputs,
     unitCheckIds: dueChecks
   };
@@ -1168,7 +1242,7 @@ function buildWeeklyReport(startDate, endDate, memo){
   // 4. Vocab in range & overall
   const overdueVocab = vs.dueToday.filter(x=>x.overdue).map(x=>`Block ${x.block.id}(${x.round.round}回目:${x.round.dueDate})`);
   const missedActive = PROGRESS.vocab.missedWords.filter(w=>!w.mastered).length;
-  const lastVocabDate = PROGRESS.vocab.blocks[33].rounds[3].dueDate;
+  const lastVocabDate = getVocabEstimatedFinishDate(today);
 
   // Countdowns
   const dToeic = diffDays(today, "2027-02-14");
@@ -1517,6 +1591,54 @@ function playQuestionAudio(q){
 }
 
 /* ==================== 7. VOCAB (金フレ) LOGIC ==================== */
+const VOCAB_ROUND_OFFSETS = [0, 1, 3, 7];
+
+function isVocabNewStartPaused(dateStr){
+  const p = (PROGRESS.vocab && PROGRESS.vocab.pace) || {};
+  const ps = p.pauseStart || "2026-12-14";
+  const pe = p.pauseEnd || "2026-12-20";
+  return Boolean(ps && pe && dateStr >= ps && dateStr <= pe);
+}
+
+function rescheduleBlockFromRound(block, roundIdx, actualDate){
+  if(!block || !block.rounds || !block.rounds[roundIdx]) return;
+  block.rounds[roundIdx].doneDate = actualDate;
+  if(roundIdx === 0){
+    block.startDate = actualDate;
+    block.rounds[0].dueDate = actualDate;
+  }
+  for(let j = roundIdx + 1; j < 4; j++){
+    if(!block.rounds[j].done){
+      block.rounds[j].dueDate = addDays(actualDate, VOCAB_ROUND_OFFSETS[j] - VOCAB_ROUND_OFFSETS[roundIdx]);
+    }
+  }
+}
+
+function estimateBlockFinishDate(b, today){
+  const r4 = b.rounds[3];
+  if(r4 && r4.done) return r4.doneDate || r4.dueDate || today;
+  const nextIdx = b.rounds.findIndex(r=>!r.done);
+  if(nextIdx === -1) return (r4 && r4.dueDate) || today;
+  const remToR4 = VOCAB_ROUND_OFFSETS[3] - VOCAB_ROUND_OFFSETS[nextIdx];
+  let baseDate = b.rounds[nextIdx].dueDate || today;
+  if(baseDate < today) baseDate = today;
+  if(nextIdx === 0 && isVocabNewStartPaused(baseDate)){
+    const pe = ((PROGRESS.vocab && PROGRESS.vocab.pace) || {}).pauseEnd || "2026-12-20";
+    baseDate = addDays(pe, 1);
+  }
+  return addDays(baseDate, remToR4);
+}
+
+function getVocabEstimatedFinishDate(today){
+  const ref = today || getToday();
+  let maxDate = "";
+  (PROGRESS.vocab.blocks || []).forEach(b=>{
+    const d = estimateBlockFinishDate(b, ref);
+    if(d > maxDate) maxDate = d;
+  });
+  return maxDate || "2027-01-26";
+}
+
 function getBlockCompleted(block){
   const r4 = block.rounds[3].done && block.rounds[3].count != null ? Number(block.rounds[3].count) : 0;
   const masteredCount = PROGRESS.vocab.missedWords.filter(w=>w.blockId===block.id && w.mastered).length;
@@ -1524,17 +1646,37 @@ function getBlockCompleted(block){
 }
 function getVocabSummary(){
   const today = getToday();
+  const isPaused = isVocabNewStartPaused(today);
   let totalCompleted = 0;
   const dueToday = [];
+  const pausedNewStarts = [];
   PROGRESS.vocab.blocks.forEach(b=>{
     totalCompleted += getBlockCompleted(b);
-    b.rounds.forEach(r=>{
-      if(!r.done && r.dueDate && r.dueDate <= today){
-        dueToday.push({block:b, round:r, overdue: r.dueDate < today});
+    // Only the earliest unfinished round of each block can be actionable now
+    const nextR = b.rounds.find(r=>!r.done);
+    if(nextR && nextR.dueDate && nextR.dueDate <= today){
+      const isReview = nextR.round > 1;
+      if(!isReview && isPaused){
+        pausedNewStarts.push({block:b, round:nextR});
+      } else {
+        dueToday.push({block:b, round:nextR, overdue: nextR.dueDate < today, isReview});
       }
-    });
+    }
   });
-  return {totalCompleted, dueToday};
+  // Always prioritize: 1) overdue reviews (oldest first) -> 2) today's reviews -> 3) new block starts
+  dueToday.sort((a,b)=>{
+    const rank = x => (x.isReview ? (x.overdue ? 0 : 1) : 2);
+    const ra = rank(a), rb = rank(b);
+    if(ra !== rb) return ra - rb;
+    const da = (a.round.dueDate||"").localeCompare(b.round.dueDate||"");
+    if(da !== 0) return da;
+    return a.block.id - b.block.id;
+  });
+  const overdueReviews = dueToday.filter(x=>x.isReview && x.overdue);
+  const dueReviews = dueToday.filter(x=>x.isReview);
+  const dueNewStarts = dueToday.filter(x=>!x.isReview);
+  const estimatedFinishDate = getVocabEstimatedFinishDate(today);
+  return {totalCompleted, dueToday, overdueReviews, dueReviews, dueNewStarts, pausedNewStarts, isNewStartPaused: isPaused, estimatedFinishDate};
 }
 
 function recalcVocabSchedule(pace){
@@ -1589,6 +1731,11 @@ function renderToeicLROverallCardSVG(ts){
     {label:"Listening全体", value:Math.round(ts.lAcc*100), text:`${(ts.lAcc*100).toFixed(1)}% (${ts.lAns}問)`, color:"#0284c7"},
     {label:"Reading全体", value:Math.round(ts.rAcc*100), text:`${(ts.rAcc*100).toFixed(1)}% (${ts.rAns}問)`, color:"#059669"}
   ], 100);
+}
+
+function renderToeicLROverallNoteHTML(){
+  const b = PROGRESS.toeic.baseline;
+  return `<div class="muted" style="margin-top:6px">※ 集計定義：初期ベースライン（${b.answered}問・${b.correct}正解）＋全回答履歴（復習キュー含む／後回し・模試スコア除外）</div>`;
 }
 
 function renderToeicPartCardSVG(ts){
@@ -1710,9 +1857,10 @@ function renderToday(){
     ? `<div class="banner banner-final"><div><strong>🔥 期末対策モード中（12/27〜1/24）</strong><br>期末対象27単元を優先配分中（未着手 残り<strong>${finalRem}単元</strong>）。期末試験：2027-01-25〜01-29${isPhase2Window(today)?" / <strong>Phase 2 専門45分/日上限適用中</strong>":""}</div></div>`
     : (dDeadline >= 0 && dDeadline <= 35 ? `<div class="banner banner-warn"><div><strong>📌 TOEIC初回申込締切リマインダー</strong>：<strong>2027-01-07 15:00</strong>（あと${dDeadline}日）※アプリは通知のみで申込代行は行いません。</div></div>` : "");
 
+  const d26 = getDec26UnitProgress(today);
   const vocabChecklist = vs.dueToday.length > 0
-    ? vs.dueToday.slice(0,4).map(x=>`<span class="badge b-vocab">Block ${x.block.id} (No.${x.block.startNo}-${x.block.endNo}) ${x.round.round}回目${x.overdue?" 期限超過":""}</span>`).join(" ")
-    : `<span class="badge b-spec">今日の金フレ完了済み ✓</span>`;
+    ? vs.dueToday.slice(0,4).map(x=>`<span class="badge ${x.overdue && x.isReview?'b-final':'b-vocab'}">Block ${x.block.id} (No.${x.block.startNo}-${x.block.endNo}) ${x.round.round}回目${x.overdue?" 期限超過":""}</span>`).join(" ")
+    : `<span class="badge b-spec">${vs.isNewStartPaused ? "復習消化済み・新規停止期間 ✓" : "今日の金フレ完了済み ✓"}</span>`;
 
   const inputUnitsHtml = plan.unitInputIds.map(id=>{
     const u = CONTENT.units.find(x=>uidOf(x)===id);
@@ -1721,12 +1869,36 @@ function renderToday(){
     const mins = getUnitCurrentPhaseMinutes(u, st);
     return `<div class="check-item">
       <div>
-        <div style="font-weight:700;font-size:13.5px">#${u.newPriority} ${esc(u.title)} ${st.stage>0?'<span class="badge b-spec">完了</span>':'<span class="badge b-gray">未着手</span>'}</div>
+        <div style="font-weight:700;font-size:13.5px">#${u.newPriority} ${esc(u.title)}${id==="u07"?' <span class="badge b-vocab">要点深度</span>':''} ${st.stage>0?'<span class="badge b-spec">完了</span>':'<span class="badge b-gray">未着手</span>'}</div>
         <div class="muted">${esc(u.subject)} / ${u.phase}（約${mins}分）${st.diagnosed?` / 診断済:${st.depth==="full"?"フル":st.depth==="essentials"?"要点":"標準"}`:" / 未診断"}</div>
       </div>
       <button class="btn btn-spec btn-sm" data-open-unit="${id}">学習する</button>
     </div>`;
   }).join("") || `<div class="muted" style="padding:8px 0">本日の新規インプットはありません。</div>`;
+
+  const dec26CardHtml = today <= DEC26_DEADLINE ? `
+    <div class="card">
+      <div class="card-title">
+        <span>🎯 12/26までの6単元：完了 ${d26.done}/${d26.total}</span>
+        <span class="badge b-si">残り ${d26.daysRem}日</span>
+      </div>
+      <div class="muted" style="margin-bottom:8px">
+        残り <strong>${d26.rem}単元</strong> ÷ 残り <strong>${d26.daysRem}日</strong> ＝ 必要ペース <strong>${d26.rem > 0 ? d26.pacePerDay.toFixed(2) + " 単元/日" : "達成済み ✓"}</strong>（u02〜u06・u08はPhase 3へ移動）
+      </div>
+      <div class="bar-track" style="margin-bottom:8px"><div class="bar-fill" style="width:${Math.round((d26.done/d26.total)*100)}%;background:var(--si)"></div></div>
+      ${d26.items.map(it=>`
+        <div class="check-item" style="padding:6px 0">
+          <div>
+            <div style="font-size:12.5px;font-weight:700">${it.order}. ${it.id} ${esc(it.unit.title)}${it.id==="u07"?"（要点深度）":""}</div>
+          </div>
+          <div class="flex-row">
+            ${it.done?'<span class="badge b-spec">着手/完了 ✓</span>':'<span class="badge b-gray">未着手</span>'}
+            <button class="btn btn-outline btn-sm" data-open-unit="${it.id}">開く</button>
+          </div>
+        </div>
+      `).join("")}
+    </div>
+  ` : "";
 
   const checkUnitsHtml = plan.unitCheckIds.length ? plan.unitCheckIds.map(id=>{
     const u = CONTENT.units.find(x=>uidOf(x)===id);
@@ -1766,12 +1938,12 @@ function renderToday(){
       <div class="kpi vocab">
         <div class="kpi-label">金のフレーズ累計完了</div>
         <div class="kpi-val" style="color:var(--vocab)">${vs.totalCompleted}<span style="font-size:13px"> / 1000語</span></div>
-        <div class="kpi-sub">今日の締切：<strong>${vs.dueToday.length}件</strong></div>
+        <div class="kpi-sub">今日の締切：<strong>${vs.dueToday.length}件</strong> / 完了予定：<strong>${vs.estimatedFinishDate}</strong></div>
       </div>
       <div class="kpi spec">
         <div class="kpi-label">専門単元（安定化）</div>
         <div class="kpi-val" style="color:var(--spec)">${stableCount}<span style="font-size:13px"> / 64単元</span></div>
-        <div class="kpi-sub">期末対象残り：${finalRem} / ${finalUnits.length}単元</div>
+        <div class="kpi-sub">${today <= DEC26_DEADLINE ? `12/26までの6単元：完了 <strong>${d26.done}/${d26.total}</strong>（あと${d26.daysRem}日）` : `期末対象残り：${finalRem} / ${finalUnits.length}単元`}</div>
       </div>
       <div class="kpi final">
         <div class="kpi-label">連続学習日数</div>
@@ -1802,6 +1974,8 @@ function renderToday(){
         <button class="btn btn-primary btn-sm" data-goto="analytics">📤 Muse用週次レポートへ</button>
       </div>
     </div>
+
+    ${dec26CardHtml}
 
     <div class="card">
       <div class="card-title"><span>✅ 今日のチェックリスト</span><span class="muted">${today}</span></div>
@@ -1835,6 +2009,7 @@ function renderToday(){
       ${renderBarChartSVG([
         {label:"TOEIC目標(850)", value:Math.round(ts.total/850*100), text:`${ts.total}/850点`, color:"#4f46e5"},
         {label:"金フレ(1000語)", value:Math.round(vs.totalCompleted/1000*100), text:`${vs.totalCompleted}/1000語`, color:"#d97706"},
+        {label:"12/26優先(6)", value:Math.round(d26.done/d26.total*100), text:`${d26.done}/${d26.total}単元`, color:"#0d9488"},
         {label:"専門安定(64)", value:Math.round(stableCount/64*100), text:`${stableCount}/64単元`, color:"#059669"},
         {label:"期末着手(27)", value:Math.round((finalUnits.length - finalRem)/finalUnits.length*100), text:`${finalUnits.length - finalRem}/${finalUnits.length}単元`, color:"#e11d48"}
       ], 100)}
@@ -2000,6 +2175,7 @@ function renderToeicScore(ts){
         </div>
       </div>
       ${renderToeicLROverallCardSVG(ts)}
+      ${renderToeicLROverallNoteHTML()}
     </div>
 
     ${renderToeicPartCardHTML(ts)}
@@ -2048,6 +2224,7 @@ function renderToeicQueue(){
 function renderSpecialist(){
   if(ACTIVE_UNIT_ID) return renderUnitDetail(ACTIVE_UNIT_ID);
   const today = getToday();
+  const d26 = getDec26UnitProgress(today);
   const finalUnits = CONTENT.units.filter(u=>u.finalExamTarget);
   const finalDone = finalUnits.filter(u=>PROGRESS.units[uidOf(u)].stage>0).length;
   const subjects = [...new Set(CONTENT.units.map(u=>u.subject))];
@@ -2091,6 +2268,8 @@ function renderSpecialist(){
           <span class="badge b-gray">${esc(u.subject)}</span>
           <span class="badge ${groupBadge(u.group)}">${u.group}</span>
           <span class="badge b-toeic">${u.phase}（${pmStr}）</span>
+          ${DEC26_PRIORITY_UNIT_IDS.includes(id)?`<span class="badge b-si">12/26優先 #${DEC26_PRIORITY_UNIT_IDS.indexOf(id)+1}${id==="u07"?"・要点深度":""}</span>`:""}
+          ${DEFERRED_TO_PHASE3_UNIT_IDS.has(id)?`<span class="badge b-gray">Phase 3へ移動（2/15〜）</span>`:""}
           ${u.finalExamTarget?`<span class="badge b-final">期末：${esc(u.finalExamTarget)}</span>`:""}
           ${isTwoStageUnit(u)?`<span class="badge b-vocab">二段構え</span>`:""}
         </div>
@@ -2116,7 +2295,7 @@ function renderSpecialist(){
     <div class="banner ${isFinalExamMode(today)?"banner-final":"banner-info"}">
       <div>
         <strong>${isFinalExamMode(today)?"🔥 期末モード実施中（12/27〜1/24）":"📘 専門科目カリキュラム（確定64単元・保留2単元は非表示）"}</strong><br>
-        期末対象：<strong>${finalDone} / ${finalUnits.length}単元</strong>着手済み（期末試験 2027-01-25〜01-29）。Phase 2（1/13〜1/24）は1日専門45分上限で自動配分します。
+        ${!isFinalExamMode(today) && today <= DEC26_DEADLINE ? `12/26までの6単元：<strong>完了 ${d26.done}/${d26.total}</strong>（残り ${d26.daysRem}日・必要ペース <strong>${d26.rem>0?d26.pacePerDay.toFixed(2):"0.00"}単元/日</strong> / 残りの共通コアはPhase 3へ）。<br>` : ""}期末対象：<strong>${finalDone} / ${finalUnits.length}単元</strong>着手済み（期末試験 2027-01-25〜01-29）。Phase 2（1/13〜1/24）は1日専門45分上限で自動配分します。
       </div>
     </div>
 
@@ -2310,7 +2489,7 @@ function renderVocab(){
 }
 
 function renderVocabToday(vs){
-  const list = vs.dueToday.length ? vs.dueToday.map(({block, round, overdue})=>`
+  const renderVocabActionCard = ({block, round, overdue}) => `
     <div class="card">
       <div class="flex-between" style="margin-bottom:8px">
         <div>
@@ -2327,7 +2506,32 @@ function renderVocabToday(vs){
         </div>
       `}
     </div>
-  `).join("") : `<div class="banner banner-ok"><div>🎉 本日予定の金のフレーズブロックはすべて完了しています！</div></div>`;
+  `;
+
+  const pauseBanner = vs.isNewStartPaused ? `
+    <div class="banner banner-info">
+      <div><strong>⏸ 新規ブロック開始 停止期間（12/14〜12/20）</strong><br>この期間は復習ラウンドの消化に充てるため、Block 5・6以降の新規開始を止めています（12/21から再開）。</div>
+    </div>
+  ` : "";
+  const overdueBanner = vs.overdueReviews.length > 0 ? `
+    <div class="banner banner-warn">
+      <div><strong>🔥 期限超過の復習ラウンド（${vs.overdueReviews.length}件）を新規開始より優先表示</strong><br>消化した日を起点に、次回ラウンド（+1/+3/+7日間隔）の予定日を自動再起算します。</div>
+    </div>
+  ` : "";
+
+  let list = "";
+  if(vs.dueToday.length === 0){
+    list = `<div class="banner banner-ok"><div>🎉 ${vs.isNewStartPaused ? "本日までの復習ラウンドはすべて完了しています（新規開始は12/21〜）。" : "本日予定の金のフレーズブロックはすべて完了しています！"}</div></div>`;
+  } else {
+    if(vs.dueReviews.length > 0){
+      list += `<div class="muted" style="font-weight:800;margin:6px 0">🔥 優先：復習ラウンド（${vs.dueReviews.length}件）</div>`;
+      list += vs.dueReviews.map(renderVocabActionCard).join("");
+    }
+    if(vs.dueNewStarts.length > 0){
+      list += `<div class="muted" style="font-weight:800;margin:10px 0 6px">🆕 新規ブロック開始（${vs.dueNewStarts.length}件${vs.overdueReviews.length>0?"・復習消化後に着手":""}）</div>`;
+      list += vs.dueNewStarts.map(renderVocabActionCard).join("");
+    }
+  }
 
   // Cumulative completed chart (sample milestone bars)
   const blockTotals = [
@@ -2341,11 +2545,16 @@ function renderVocabToday(vs){
     <div class="card">
       <div class="flex-between">
         <div><div class="muted">金のフレーズ 累計完了数（4回目語数＋習得済み苦手語）</div><div style="font-size:24px;font-weight:900;color:var(--vocab)">${vs.totalCompleted} <span style="font-size:13px">/ 1,000 語</span></div></div>
-        <span class="badge b-vocab">完了率 ${(vs.totalCompleted/10).toFixed(1)}%</span>
+        <div class="flex-row">
+          <span class="badge b-spec">完了予定：${vs.estimatedFinishDate}</span>
+          <span class="badge b-vocab">完了率 ${(vs.totalCompleted/10).toFixed(1)}%</span>
+        </div>
       </div>
       <div class="bar-track" style="margin:8px 0 12px"><div class="bar-fill" style="width:${vs.totalCompleted/10}%;background:var(--vocab)"></div></div>
       ${renderBarChartSVG(blockTotals, 300)}
     </div>
+    ${pauseBanner}
+    ${overdueBanner}
     ${list}
   `;
 }
@@ -2408,12 +2617,13 @@ function renderVocabPace(){
       }
     });
   });
-  const previewDates = Object.keys(dayMap).sort().filter(d=>d >= "2026-12-09" && d <= "2027-01-25");
-  const lastR4 = PROGRESS.vocab.blocks[33].rounds[3].dueDate;
+  const lastR4 = getVocabEstimatedFinishDate(getToday());
+  const previewDates = Object.keys(dayMap).sort().filter(d=>d >= "2026-12-09" && d <= lastR4);
 
   return `
     <div class="card">
       <div class="card-title"><span>⚙️ 新規ブロック開始ペース設定</span><span class="badge b-spec">最終完了予定：${lastR4}</span></div>
+      <div class="muted" style="margin-bottom:8px">※ 案(ii)：12/14〜12/20は復習消化期間として新規開始を止め、Block 5以降は12/21〜開始します。全34ブロックの最終完了予定日は消化実績に基づき自動再計算されます（現在：<strong>${lastR4}</strong>）。</div>
       <form id="form-vocab-pace" class="grid-2">
         <div><label class="muted">再計算の開始ブロック</label><input class="input" type="number" id="pace-start-block" min="1" max="34" value="${p.startBlock}"></div>
         <div><label class="muted">開始日</label><input class="input" type="date" id="pace-start-date" value="${p.startDate}"></div>
@@ -2424,7 +2634,7 @@ function renderVocabPace(){
       </form>
     </div>
     <div class="card">
-      <div class="card-title"><span>📅 日ごとの学習語数プレビュー（12/09〜1/23）</span></div>
+      <div class="card-title"><span>📅 日ごとの学習語数プレビュー（12/09〜${lastR4.slice(5).replace("-","/")}）</span></div>
       <div class="table-wrap" style="max-height:280px;overflow-y:auto"><table>
         <thead><tr><th>日付</th><th>合計語数</th><th>負荷バー</th></tr></thead>
         <tbody>
@@ -2587,6 +2797,7 @@ function renderAnalytics(){
     <div class="card">
       <div class="card-title"><span>🎯 L/R・全体の正答率</span><span class="muted">ベースライン＋演習</span></div>
       ${renderToeicLROverallCardSVG(ts)}
+      ${renderToeicLROverallNoteHTML()}
     </div>
 
     ${renderToeicPartCardHTML(ts)}
@@ -3130,10 +3341,12 @@ function wireDynamicEvents(){
   document.querySelectorAll("[data-vocab-done1]").forEach(el=>{
     el.onclick = ()=>{
       const bid = Number(el.dataset.vocabDone1);
+      const today = getToday();
       const b = PROGRESS.vocab.blocks[bid-1];
       b.rounds[0].done = true;
+      rescheduleBlockFromRound(b, 0, today);
       logActivity("vocab", b.size, 8);
-      showToast(`Block ${bid} 1回目を記録しました`);
+      showToast(`Block ${bid} 1回目を記録しました（次回2回目：${b.rounds[1].dueDate}）`);
       render();
     };
   });
@@ -3148,10 +3361,15 @@ function wireDynamicEvents(){
         showToast(`0〜${b.size}の個数を入力してください（必須）`);
         return;
       }
+      const today = getToday();
       b.rounds[rno-1].done = true;
       b.rounds[rno-1].count = Number(val);
+      rescheduleBlockFromRound(b, rno-1, today);
       logActivity("vocab", b.size, 8);
-      showToast(`Block ${bid} ${rno}回目（${val}/${b.size}語）を記録しました`);
+      const msg = rno < 4
+        ? `Block ${bid} ${rno}回目（${val}/${b.size}語）を記録しました（次回${rno+1}回目：${b.rounds[rno].dueDate}）`
+        : `Block ${bid} 4回目（${val}/${b.size}語）を完了しました！`;
+      showToast(msg);
       render();
     };
   });
