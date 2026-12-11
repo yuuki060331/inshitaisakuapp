@@ -1373,36 +1373,49 @@ function generateToeicSet(){
   const hist = PROGRESS.toeic.history;
   const stats = getToeicStats();
 
+  const prevSetIds = new Set((PROGRESS.toeic.activeSet && PROGRESS.toeic.activeSet.qids) || []);
   const answeredSet = new Set(hist.filter(x=>!x.deferred).map(x=>x.qid));
+  const answeredToday = new Set(hist.filter(x=>!x.deferred && x.date===today).map(x=>x.qid));
   const deferredToday = new Set(hist.filter(x=>x.deferred && x.date===today).map(x=>x.qid));
   const lastSeenMap = {};
-  hist.forEach((x, idx)=>{ lastSeenMap[x.qid] = idx; });
+  hist.forEach((x, idx)=>{ if(!x.deferred) lastSeenMap[x.qid] = idx; });
+  const lastSeenIdx = id => (lastSeenMap[id] != null ? lastSeenMap[id] : -1);
 
-  // Priority buckets: 1. Due SRS review > 2. Unanswered > 3. Past wrong > 4. Oldest
-  // (Registered-vocab matching bucket is added in Task 3 when the bank grows.)
-  const dueIds = [], unanswered = [], pastWrong = [], rest = [];
+  // Strict freshness tiers to prevent back-to-back repeats and fixed-order loops:
+  // 0. Due SRS review (dueDate <= today)
+  // 1. Unanswered
+  // 2. Answered on an earlier day (not today, not in previous set), oldest-seen first
+  // 3. Answered earlier today (not in previous set), oldest-seen first
+  // 4. Previous set fallback (only when tiers 0-3 cannot fill 10 questions), oldest-seen first
+  const dueIds = [], unanswered = [], olderPool = [], todayOther = [], prevFallback = [];
   qs.forEach(q=>{
     if(deferredToday.has(q.id)) return; // deferred today: retry tomorrow, not in today's later sets
     const s = srs[q.id];
     if(s && s.dueDate && s.dueDate <= today) dueIds.push(q);
     else if(!answeredSet.has(q.id)) unanswered.push(q);
-    else if(s && s.wrongCount > 0) pastWrong.push(q);
-    else rest.push(q);
+    else if(prevSetIds.has(q.id)) prevFallback.push(q);
+    else if(answeredToday.has(q.id)) todayOther.push(q);
+    else olderPool.push(q);
   });
-  rest.sort((a,b)=> (lastSeenMap[a.id]||0) - (lastSeenMap[b.id]||0));
-  const pool = [...dueIds, ...unanswered, ...pastWrong, ...rest];
+  dueIds.sort((a,b)=> ((srs[a.id]&&srs[a.id].dueDate)||"").localeCompare((srs[b.id]&&srs[b.id].dueDate)||"") || (lastSeenIdx(a.id) - lastSeenIdx(b.id)));
+  olderPool.sort((a,b)=> lastSeenIdx(a.id) - lastSeenIdx(b.id));
+  todayOther.sort((a,b)=> lastSeenIdx(a.id) - lastSeenIdx(b.id));
+  prevFallback.sort((a,b)=> lastSeenIdx(a.id) - lastSeenIdx(b.id));
 
-  // Compose a balanced set: due reviews first, then strata quotas, groups kept together.
+  // Compose a balanced set tier-by-tier, keeping multi-question groups contiguous
+  // and preventing deferred or previous-set items from being pulled in prematurely.
   const byGroup = {};
   qs.forEach(q=>{ if(q.groupId){ (byGroup[q.groupId] = byGroup[q.groupId] || []).push(q); } });
   const chosen = [], seen = new Set();
   const counts = {listening:0, part67:0, grammar:0, vocab:0};
   const quotas = {listening:3, part67:4, grammar: stats.adaptiveGrammar ? 6 : 5, vocab:3};
   const catOf = q => q.category === "listening" ? "listening" : (q.part >= 6 ? "part67" : (q.isGrammar ? "grammar" : "vocab"));
-  function tryAdd(q, ignoreQuota){
+
+  function tryAdd(q, ignoreQuota, avoidPrevSet){
     const group = q.groupId ? byGroup[q.groupId] : [q];
-    const fresh = group.filter(g=>!seen.has(g.id));
+    const fresh = group.filter(g=>!seen.has(g.id) && !deferredToday.has(g.id));
     if(fresh.length === 0) return false;
+    if(avoidPrevSet && fresh.some(g=>prevSetIds.has(g.id))) return false;
     if(chosen.length + fresh.length > 10) return false;
     if(!ignoreQuota){
       const c = catOf(q);
@@ -1411,9 +1424,46 @@ function generateToeicSet(){
     fresh.forEach(g=>{ seen.add(g.id); chosen.push(g.id); counts[catOf(g)]++; });
     return true;
   }
-  dueIds.forEach(q=>tryAdd(q, true));
-  for(const q of pool){ if(chosen.length >= 10) break; tryAdd(q, false); }
-  for(const q of pool){ if(chosen.length >= 10) break; tryAdd(q, true); }
+
+  function fillFromBucket(bucket, avoidPrevSet){
+    if(chosen.length >= 10 || bucket.length === 0) return;
+    // Pass 1: round-robin across strata with quotas so group questions (Part 3/6) are not starved
+    const byCat = {grammar:[], part67:[], listening:[], vocab:[]};
+    bucket.forEach(q=>{ byCat[catOf(q)].push(q); });
+    const catOrder = stats.adaptiveGrammar
+      ? ["grammar", "part67", "listening", "grammar", "vocab"]
+      : ["part67", "listening", "grammar", "vocab"];
+    let progressed = true;
+    while(chosen.length < 10 && progressed){
+      progressed = false;
+      for(const c of catOrder){
+        if(chosen.length >= 10) break;
+        const arr = byCat[c];
+        while(arr.length > 0){
+          const cand = arr.shift();
+          if(seen.has(cand.id)) continue;
+          if(tryAdd(cand, false, avoidPrevSet)){
+            progressed = true;
+            break;
+          }
+        }
+      }
+    }
+    // Pass 2: fill remaining slots from this same freshness tier ignoring quotas
+    for(const q of bucket){
+      if(chosen.length >= 10) break;
+      tryAdd(q, true, avoidPrevSet);
+    }
+  }
+
+  // Tier 0: Due SRS reviews always come first
+  dueIds.forEach(q=>{ if(chosen.length < 10) tryAdd(q, true, false); });
+  // Tiers 1-3: Never pull in previous-set questions while fresher tiers can fill the set
+  fillFromBucket(unanswered, true);
+  fillFromBucket(olderPool, true);
+  fillFromBucket(todayOther, true);
+  // Tier 4: Fallback only if the remaining bank has fewer than 10 eligible questions
+  fillFromBucket(prevFallback, false);
 
   PROGRESS.toeic.activeSet = {
     date: today,
