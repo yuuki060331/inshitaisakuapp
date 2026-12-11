@@ -1293,6 +1293,8 @@ function getToeicStats(){
   let lAns = b.listeningAnswered, lCor = b.listeningCorrect, lDef = b.listeningDeferred;
   let rAns = b.readingAnswered, rCor = b.readingCorrect;
   let gAns = b.grammarAnswered, gCor = b.grammarCorrect;
+  const partStats = {};
+  for(let p=1; p<=7; p++) partStats[p] = {ans:0, cor:0, acc:null};
 
   h.forEach(item=>{
     if(item.deferred){ lDef++; return; }
@@ -1300,7 +1302,15 @@ function getToeicStats(){
     if(item.category==="listening"){ lAns++; if(item.correct) lCor++; }
     else { rAns++; if(item.correct) rCor++; }
     if(item.isGrammar){ gAns++; if(item.correct) gCor++; }
+    const p = Number(item.part || (CONTENT.toeicQuestions.find(q=>q.id===item.qid)||{}).part || 0);
+    if(p >= 1 && p <= 7){
+      partStats[p].ans++;
+      if(item.correct) partStats[p].cor++;
+    }
   });
+  for(let p=1; p<=7; p++){
+    if(partStats[p].ans > 0) partStats[p].acc = partStats[p].cor / partStats[p].ans;
+  }
 
   const acc = ans ? (cor/ans) : 0;
   const lAcc = lAns ? (lCor/lAns) : acc;
@@ -1349,7 +1359,7 @@ function getToeicStats(){
   const total = predL + predR;
   return {
     ans, cor, acc, effAll, lAns, lCor, lDef, lAcc, effL,
-    rAns, rCor, rAcc, effR, gAns, gCor, gAcc, recentGAcc,
+    rAns, rCor, rAcc, effR, gAns, gCor, gAcc, recentGAcc, partStats,
     adaptiveGrammar: recentGAcc < 0.80,
     predL, predR, total, margin, isProvisional,
     gapTo850: Math.max(0, 850 - total)
@@ -1523,13 +1533,39 @@ function renderBarChartSVG(items, maxVal){
   return svg;
 }
 
-function renderToeicAccuracyCardSVG(ts){
+function renderToeicLROverallCardSVG(ts){
   return renderBarChartSVG([
     {label:"全体正答率", value:Math.round(ts.acc*100), text:`${(ts.acc*100).toFixed(1)}% (${ts.ans}問)`, color:"#4f46e5"},
-    {label:"Part5 文法", value:Math.round(ts.gAcc*100), text:`${(ts.gAcc*100).toFixed(1)}% (${ts.gAns}問)`, color:ts.gAcc<0.8?"#e11d48":"#4f46e5"},
     {label:"Listening全体", value:Math.round(ts.lAcc*100), text:`${(ts.lAcc*100).toFixed(1)}% (${ts.lAns}問)`, color:"#0284c7"},
     {label:"Reading全体", value:Math.round(ts.rAcc*100), text:`${(ts.rAcc*100).toFixed(1)}% (${ts.rAns}問)`, color:"#059669"}
   ], 100);
+}
+
+function renderToeicPartCardSVG(ts){
+  const activeParts = new Set();
+  (CONTENT.toeicQuestions || []).forEach(q=>{ if(q.part >= 1 && q.part <= 7) activeParts.add(Number(q.part)); });
+  for(let p=1; p<=7; p++){ if(ts.partStats && ts.partStats[p] && ts.partStats[p].ans > 0) activeParts.add(p); }
+  const sorted = [...activeParts].sort((a,b)=>a-b);
+  const items = sorted.map(p=>{
+    const st = (ts.partStats && ts.partStats[p]) || {ans:0, cor:0, acc:null};
+    if(st.ans === 0){
+      return {label:`Part ${p}`, value:0, text:"未演習 (0問)", color:"#94a3b8"};
+    }
+    const pct = Math.round(st.acc * 100);
+    const col = st.acc < 0.8 ? "#e11d48" : (p <= 4 ? "#0284c7" : "#059669");
+    return {label:`Part ${p}`, value:pct, text:`${(st.acc*100).toFixed(1)}% (${st.ans}問)`, color:col};
+  });
+  return renderBarChartSVG(items, 100);
+}
+
+function renderToeicPartCardHTML(ts){
+  return `
+    <div class="card">
+      <div class="card-title"><span>📊 Part別正答率</span><span class="muted">アプリ内演習</span></div>
+      ${renderToeicPartCardSVG(ts)}
+      <div class="muted" style="margin-top:6px">※ 初期ベースライン（${PROGRESS.toeic.baseline.answered}問）はPart内訳不明のため「L/R・全体」のみに反映されます。</div>
+    </div>
+  `;
 }
 
 function renderScoreTrendSVG(points, mockPoints){
@@ -1913,8 +1949,10 @@ function renderToeicScore(ts){
           ・<strong>±${ts.margin}点の意味</strong>：回答数が少ないほど予測のブレが大きくなるため（50問未満±100、100問±60、200問±40）、回答を増やすほど幅が狭まります。
         </div>
       </div>
-      ${renderToeicAccuracyCardSVG(ts)}
+      ${renderToeicLROverallCardSVG(ts)}
     </div>
+
+    ${renderToeicPartCardHTML(ts)}
 
     <div class="card">
       <div class="card-title"><span>📋 公式問題集 模試スコア登録</span><span class="muted">登録すると予測を実測へ校正</span></div>
@@ -2497,9 +2535,11 @@ function renderAnalytics(){
     </div>
 
     <div class="card">
-      <div class="card-title"><span>🎯 カテゴリ別正答率</span></div>
-      ${renderToeicAccuracyCardSVG(ts)}
+      <div class="card-title"><span>🎯 L/R・全体の正答率</span><span class="muted">ベースライン＋演習</span></div>
+      ${renderToeicLROverallCardSVG(ts)}
     </div>
+
+    ${renderToeicPartCardHTML(ts)}
 
     <div class="card">
       <div class="card-title"><span>⚠️ よく間違えるタグ</span></div>
