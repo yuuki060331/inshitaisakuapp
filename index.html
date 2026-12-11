@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="京大院試対策">
 <meta name="theme-color" content="#0f172a">
@@ -33,7 +34,7 @@ button{cursor:pointer;border:none;background:none;color:inherit}
 .app-header{position:sticky;top:0;z-index:30;background:rgba(255,255,255,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--border);padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px}
 .app-title{font-size:16px;font-weight:800;letter-spacing:-.02em;display:flex;align-items:center;gap:6px}
 .app-sub{font-size:11px;color:var(--muted);font-weight:500}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 14px;border-radius:10px;font-weight:700;font-size:13px;transition:transform .08s,opacity .15s,background .15s}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 14px;border-radius:10px;font-weight:700;font-size:13px;white-space:nowrap;flex-shrink:0;transition:transform .08s,opacity .15s,background .15s}
 .btn:active{transform:scale(.98)}
 .btn-primary{background:var(--toeic);color:#fff}
 .btn-primary:hover{background:#4338ca}
@@ -43,7 +44,7 @@ button{cursor:pointer;border:none;background:none;color:inherit}
 .btn-outline{background:#fff;border:1px solid var(--border);color:var(--text)}
 .btn-outline:hover{background:#f1f5f9}
 .btn-sm{padding:6px 10px;font-size:12px;border-radius:8px}
-.btn-block{width:100%}
+.btn-block{width:100%;white-space:normal}
 .desktop-nav{display:none;background:#fff;border-bottom:1px solid var(--border);padding:0 14px;gap:4px;overflow-x:auto}
 .desktop-nav button{padding:11px 14px;font-size:13px;font-weight:700;color:var(--muted);border-bottom:2.5px solid transparent;white-space:nowrap}
 .desktop-nav button.active{color:var(--toeic);border-bottom-color:var(--toeic)}
@@ -87,6 +88,7 @@ button{cursor:pointer;border:none;background:none;color:inherit}
 .subtabs button{padding:7px 12px;border-radius:9px;font-size:12.5px;font-weight:700;background:#fff;border:1px solid var(--border);color:var(--muted);white-space:nowrap}
 .subtabs button.active{background:var(--text);color:#fff;border-color:var(--text)}
 .check-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #f1f5f9}
+.check-item > div{min-width:0;flex:1}
 .check-item:last-child{border-bottom:none}
 .q-card{background:#fff;border:1px solid var(--border);border-radius:14px;padding:16px;box-shadow:var(--shadow)}
 .q-num{font-size:18px;font-weight:900;color:var(--toeic);margin-right:8px}
@@ -230,6 +232,13 @@ th{background:#f8fafc;font-weight:800;color:#334155;white-space:nowrap}
   50% { opacity: 0.35; transform: scale(0.82); }
 }
 @media (max-width: 640px) {
+  .app-header { flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 12px; }
+  .app-title { font-size: 15px; justify-content: space-between; flex-wrap: nowrap; }
+  .app-sub { font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .app-header > .flex-row { gap: 6px; }
+  .app-header .btn-sm { padding: 4px 8px; font-size: 11px; }
+  .subtabs { flex-wrap: wrap; overflow-x: visible; }
+  .subtabs button { padding: 6px 10px; font-size: 12px; }
   .track-pill { font-size: 11px; padding: 4px 8px; }
 }
 
@@ -1501,17 +1510,26 @@ function recalcVocabSchedule(pace){
 function renderBarChartSVG(items, maxVal){
   const max = maxVal || Math.max(1, ...items.map(x=>x.value));
   const rowH = 26, h = items.length * rowH + 8;
-  let svg = `<svg class="svg-chart" viewBox="0 0 360 ${h}" role="img">`;
+  let svg = `<svg class="svg-chart" viewBox="0 0 380 ${h}" role="img">`;
   items.forEach((it, idx)=>{
     const y = idx * rowH + 4;
-    const w = Math.max(2, Math.round((it.value / max) * 200));
-    svg += `<text x="0" y="${y+15}" font-size="11" font-weight="700" fill="#334155">${esc(it.label.slice(0,11))}</text>`;
-    svg += `<rect x="105" y="${y+5}" width="200" height="12" rx="6" fill="#e2e8f0"/>`;
-    svg += `<rect x="105" y="${y+5}" width="${w}" height="12" rx="6" fill="${it.color||'#4f46e5'}"/>`;
-    svg += `<text x="312" y="${y+15}" font-size="11" font-weight="800" fill="#0f172a">${esc(it.text)}</text>`;
+    const w = Math.max(2, Math.round((it.value / max) * 172));
+    svg += `<text x="0" y="${y+15}" font-size="11" font-weight="700" fill="#334155">${esc(it.label.slice(0,14))}</text>`;
+    svg += `<rect x="108" y="${y+5}" width="172" height="12" rx="6" fill="#e2e8f0"/>`;
+    svg += `<rect x="108" y="${y+5}" width="${w}" height="12" rx="6" fill="${it.color||'#4f46e5'}"/>`;
+    svg += `<text x="288" y="${y+15}" font-size="11" font-weight="800" fill="#0f172a">${esc(it.text)}</text>`;
   });
   svg += `</svg>`;
   return svg;
+}
+
+function renderToeicAccuracyCardSVG(ts){
+  return renderBarChartSVG([
+    {label:"全体正答率", value:Math.round(ts.acc*100), text:`${(ts.acc*100).toFixed(1)}% (${ts.ans}問)`, color:"#4f46e5"},
+    {label:"Part5 文法", value:Math.round(ts.gAcc*100), text:`${(ts.gAcc*100).toFixed(1)}% (${ts.gAns}問)`, color:ts.gAcc<0.8?"#e11d48":"#4f46e5"},
+    {label:"Listening全体", value:Math.round(ts.lAcc*100), text:`${(ts.lAcc*100).toFixed(1)}% (${ts.lAns}問)`, color:"#0284c7"},
+    {label:"Reading全体", value:Math.round(ts.rAcc*100), text:`${(ts.rAcc*100).toFixed(1)}% (${ts.rAns}問)`, color:"#059669"}
+  ], 100);
 }
 
 function renderScoreTrendSVG(points, mockPoints){
@@ -1895,12 +1913,7 @@ function renderToeicScore(ts){
           ・<strong>±${ts.margin}点の意味</strong>：回答数が少ないほど予測のブレが大きくなるため（50問未満±100、100問±60、200問±40）、回答を増やすほど幅が狭まります。
         </div>
       </div>
-      ${renderBarChartSVG([
-        {label:"全体正答率", value:Math.round(ts.acc*100), text:`${(ts.acc*100).toFixed(1)}%`, color:"#4f46e5"},
-        {label:"文法正答率", value:Math.round(ts.gAcc*100), text:`${(ts.gAcc*100).toFixed(1)}%`, color:ts.gAcc<0.8?"#e11d48":"#059669"},
-        {label:"Listening", value:Math.round(ts.lAcc*100), text:`${(ts.lAcc*100).toFixed(1)}% (${ts.lAns}問)`, color:"#0284c7"},
-        {label:"Reading", value:Math.round(ts.rAcc*100), text:`${(ts.rAcc*100).toFixed(1)}% (${ts.rAns}問)`, color:"#059669"}
-      ], 100)}
+      ${renderToeicAccuracyCardSVG(ts)}
     </div>
 
     <div class="card">
@@ -2006,8 +2019,8 @@ function renderSpecialist(){
   }).join("") || `<div class="card muted">条件に一致する単元がありません。</div>`;
 
   const oralStepsHtml = PROGRESS.siOralTask.steps.map(s=>`
-    <label class="flex-row" style="padding:5px 0;font-size:13px;cursor:pointer">
-      <input type="checkbox" data-oral-step="${s.id}" ${s.done?"checked":""}> <span style="${s.done?"text-decoration:line-through;color:var(--muted)":""}">${esc(s.label)}</span>
+    <label class="flex-row" style="padding:5px 0;font-size:13px;cursor:pointer;flex-wrap:nowrap;align-items:flex-start">
+      <input type="checkbox" data-oral-step="${s.id}" ${s.done?"checked":""} style="margin-top:3px;flex-shrink:0"> <span style="flex:1;min-width:0;${s.done?"text-decoration:line-through;color:var(--muted)":""}">${esc(s.label)}</span>
     </label>
   `).join("");
 
@@ -2374,7 +2387,7 @@ function renderAnalytics(){
     const d = addDays(today, -i);
     const s = getDayStudy(d);
     recent7Rows.push(`<tr>
-      <td class="mono">${d}${i===0?' <span class="badge b-toeic">今日</span>':''}</td>
+      <td class="mono" style="white-space:nowrap">${d}${i===0?' <span class="badge b-toeic">今日</span>':''}</td>
       <td>${s.toeic}</td><td>${s.specialist}</td><td>${s.vocab}</td>
       <td><strong>${s.total}分</strong> ${s.isActual?'<span class="badge b-spec">実測</span>':(s.total>0?'<span class="badge b-gray">推定</span>':'<span class="badge b-gray">未</span>')}</td>
       <td class="muted">${esc(s.note||"-")}</td>
@@ -2432,11 +2445,11 @@ function renderAnalytics(){
         <button class="btn btn-outline btn-sm" id="btn-wr-prevwk">先週（月〜日）</button>
       </div>
       <div class="grid-2" style="margin-bottom:8px">
-        <div><label class="muted">開始日</label><input class="input" type="date" id="wr-start" value="${wr.startDate}"></div>
-        <div><label class="muted">終了日</label><input class="input" type="date" id="wr-end" value="${wr.endDate}"></div>
+        <div><label class="muted" for="wr-start">開始日</label><input class="input" type="date" id="wr-start" value="${wr.startDate}"></div>
+        <div><label class="muted" for="wr-end">終了日</label><input class="input" type="date" id="wr-end" value="${wr.endDate}"></div>
       </div>
       <div style="margin-bottom:8px">
-        <label class="muted">所感・来週の制約メモ（Museへ伝える予定・詰まった点など）</label>
+        <label class="muted" for="wr-memo">所感・来週の制約メモ（Museへ伝える予定・詰まった点など）</label>
         <textarea id="wr-memo" rows="2" placeholder="例：来週土日は部活の試合で30分しか取れない。u10のベイズ推論に少し時間がかかっている。">${esc(wrMemo)}</textarea>
       </div>
       <div class="flex-row" style="margin-bottom:8px">
@@ -2485,11 +2498,7 @@ function renderAnalytics(){
 
     <div class="card">
       <div class="card-title"><span>🎯 カテゴリ別正答率</span></div>
-      ${renderBarChartSVG([
-        {label:"Reading全体", value:Math.round(ts.rAcc*100), text:`${(ts.rAcc*100).toFixed(1)}%`, color:"#059669"},
-        {label:"Listening全体", value:Math.round(ts.lAcc*100), text:`${(ts.lAcc*100).toFixed(1)}%`, color:"#0284c7"},
-        {label:"Part5 文法", value:Math.round(ts.gAcc*100), text:`${(ts.gAcc*100).toFixed(1)}%`, color:ts.gAcc<0.8?"#e11d48":"#4f46e5"}
-      ], 100)}
+      ${renderToeicAccuracyCardSVG(ts)}
     </div>
 
     <div class="card">
